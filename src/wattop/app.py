@@ -7,6 +7,7 @@ the *display*; the sampler never pauses.
 
 from __future__ import annotations
 
+from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.widgets import Static
@@ -84,9 +85,12 @@ class WattopApp(App[None]):
                     self._frozen_lines = lines
             if self.oneline:
                 lines = self._compact_one_line(lines)
-            self.query_one("#display", Static).update("\n".join(lines))
+            # Text() bypasses Textual markup parsing, which would otherwise
+            # swallow "[q]uit"-style key hints as style tags
+            self.query_one("#display", Static).update(Text("\n".join(lines)))
         except Exception as exc:  # noqa: BLE001 - TUI must not crash the app
-            self.query_one("#display", Static).update(f"wattop render error: {exc}")
+            self.query_one("#display", Static).update(
+                Text(f"wattop render error: {exc}"))
 
     def _compact_one_line(self, lines: list[str]) -> list[str]:
         """--oneline: total + one sparkline, minimal."""

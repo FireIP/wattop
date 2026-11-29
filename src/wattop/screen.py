@@ -64,9 +64,9 @@ def compose_screen(
     # table
     label_w = max([len(c.label) for c in cells] + [12]) + 2
     table_w = width - 1
-    # row = 1 + label_w + 3*9 (Now/Avg/Max) + 8 (Limit) + 2 (gap) + bar_w
+    # row = 1 (lead) + 3*9 (Now/Avg/Max) + 8 (Limit) + 2 (gap) + bar_w
     #       + 1 (overshoot '!') + 5 ("  n/a"); reserve the n/a + marker room
-    bar_w = max(4, width - label_w - 33 - 2 - 1 - 5)
+    bar_w = max(4, width - label_w - 44)
     lines.append(f" {'Source':<{label_w}}{'Now':>9}{'Avg':>9}"
                  f"{'Max':>9}{'Limit':>8}  Bar".rstrip()[:width])
     for c in cells:

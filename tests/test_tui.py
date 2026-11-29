@@ -121,10 +121,13 @@ def test_sparkline_width_and_bounds():
 
 
 @pytest.mark.asyncio
-async def test_textual_pilot_renders_and_keys():
+@pytest.mark.parametrize("charset,colors", [("ascii", "16"), ("unicode", "256")])
+@pytest.mark.parametrize("size", [(80, 24), (120, 30)])
+async def test_textual_pilot_renders_and_keys(charset, colors, size):
     """Real Textual pilot: mounts, renders table, responds to p/s/r keys.
 
-    Uses the real clock (a frozen time.monotonic would freeze asyncio).
+    Runs in both rendering profiles (ascii/16 and unicode/256) at 80x24 and
+    120x30. Uses the real clock (a frozen time.monotonic would freeze asyncio).
     """
     from textual.widgets import Static
 
@@ -140,19 +143,24 @@ async def test_textual_pilot_renders_and_keys():
     now = time.monotonic()
     g.tick({"cpu:package-0": {"energy.rapl.package-0": [
         Reading("energy.rapl.package-0", "power", 1_000_000, "uJ", now, "p")]}})
-    time.sleep(0.05)
+    time.sleep(0.6)
     g.tick({"cpu:package-0": {"energy.rapl.package-0": [
         Reading("energy.rapl.package-0", "power", 42_000_000, "uJ",
                time.monotonic(), "p")]}})
 
-    app = WattopApp(sampler=s, cfg=Config(charset="ascii", colors="16"))
-    async with app.run_test(size=(80, 24)) as pilot:
+    app = WattopApp(sampler=s, cfg=Config(charset=charset, colors=colors))
+    async with app.run_test(size=size) as pilot:
         await pilot.pause()
         await pilot.pause()
         # the table actually rendered into the display widget
         rendered = str(app.query_one("#display", Static).render())
         assert "CPU (pkg-0)" in rendered
         assert "TOTAL" in rendered
+        # profile-specific bar glyphs present in the render
+        if charset == "ascii":
+            assert "#" in rendered
+        else:
+            assert "\u2588" in rendered or "\u2591" in rendered
         # pause key freezes display state
         await pilot.press("p")
         assert app.state.paused is True
