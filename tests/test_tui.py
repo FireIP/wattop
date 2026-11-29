@@ -57,28 +57,31 @@ class _Static:
     def meta(self): return {}
 
 
-def test_ascii_profile_80x24(monkeypatch):
+def test_ascii_profile_widths(monkeypatch):
     s = _populated_sampler(monkeypatch)
     prof = pick_profile("ascii", "16")
-    lines = compose_screen(s, prof, ScreenState(), width=80)
-    text = "\n".join(lines)
-    assert "CPU (pkg-0)" in text
-    assert "TOTAL" in text
-    assert "42" in text or "41" in text        # cpu watts appear
-    assert "#" in text                          # ascii bar uses hashes
-    assert len(lines) >= 12
-    assert all(len(row) <= 80 for row in lines)
+    for width in (60, 80, 120):
+        lines = compose_screen(s, prof, ScreenState(), width=width)
+        text = "\n".join(lines)
+        assert "CPU (pkg-0)" in text
+        assert "TOTAL" in text
+        assert "42" in text or "41" in text        # cpu watts appear
+        assert "#" in text                          # ascii bar uses hashes
+        assert "[q]uit" in text                     # key hints present
+        assert len(lines) >= 12
+        assert all(len(row) <= width for row in lines)
 
 
-def test_unicode_profile_80x24(monkeypatch):
+def test_unicode_profile_widths(monkeypatch):
     s = _populated_sampler(monkeypatch)
     prof = pick_profile("unicode", "256")
-    lines = compose_screen(s, prof, ScreenState(), width=80)
-    text = "\n".join(lines)
-    assert "CPU (pkg-0)" in text
-    assert "TOTAL" in text
-    assert "\u2588" in text or "\u2591" in text  # unicode shade chars
-    assert all(len(row) <= 80 for row in lines)
+    for width in (60, 80, 120):
+        lines = compose_screen(s, prof, ScreenState(), width=width)
+        text = "\n".join(lines)
+        assert "CPU (pkg-0)" in text
+        assert "TOTAL" in text
+        assert "\u2588" in text or "\u2591" in text  # unicode shade chars
+        assert all(len(row) <= width for row in lines)
 
 
 def test_missing_source_partial(monkeypatch):
@@ -156,6 +159,8 @@ async def test_textual_pilot_renders_and_keys(charset, colors, size):
         rendered = str(app.query_one("#display", Static).render())
         assert "CPU (pkg-0)" in rendered
         assert "TOTAL" in rendered
+        # markup must not eat the key-hint brackets (Textual style tags)
+        assert "[q]uit" in rendered and "[p]ause" in rendered
         # profile-specific bar glyphs present in the render
         if charset == "ascii":
             assert "#" in rendered
