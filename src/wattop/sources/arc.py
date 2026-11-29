@@ -173,7 +173,15 @@ class ArcSource:
             return []
         out: list[Reading] = []
         eng = data if isinstance(data, dict) else (data[0] if data else {})
-        p = _first_number(eng, ("energy", "power"))
+        # `energy` is a cumulative counter (mJ) -> counter path like hwmon;
+        # never emit it as instant W (the pipeline would trapezoid-integrate
+        # a monotonically growing value into energy_wh).
+        e = _first_number(eng, ("energy",))
+        if e is not None:
+            out.append(Reading("energy.arc.card", "power", float(e),
+                               "mJ", t, "card"))
+            return out
+        p = _first_number(eng, ("power",))
         if p is not None:
             out.append(Reading("power.arc.card", "power", float(p),
                                "W", t, "card"))

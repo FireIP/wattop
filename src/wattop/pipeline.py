@@ -77,6 +77,9 @@ class PowerPipeline:
             lv = self.limit_value(readings)
             if lv:
                 self.limit_w = lv
+        # plausibility rule (PLAN 7.1) must use the *current* limit, which
+        # discovery/live readings can set after __post_init__ baked the delta
+        self.delta.limit_w = self.limit_w
         cell = self._extract(readings)
         watts: float | None = None
         if cell is not None and cell.unit in ("uJ", "mJ", "J"):
