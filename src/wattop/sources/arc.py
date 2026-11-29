@@ -209,10 +209,6 @@ def _readlink(path: Path) -> str | None:
         return None
 
 
-def _label_for(h: Path, stem: str) -> str | None:
-    return read_str_file(h / f"{stem}_label")
-
-
 def _stem_key(stem: str) -> str:
     m = re.search(r"(\d+)", stem)
     return m.group(1) if m else stem

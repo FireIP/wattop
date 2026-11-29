@@ -126,6 +126,8 @@ async def test_textual_pilot_renders_and_keys():
 
     Uses the real clock (a frozen time.monotonic would freeze asyncio).
     """
+    from textual.widgets import Static
+
     from wattop.app import WattopApp
 
     pipelines = [
@@ -147,6 +149,10 @@ async def test_textual_pilot_renders_and_keys():
     async with app.run_test(size=(80, 24)) as pilot:
         await pilot.pause()
         await pilot.pause()
+        # the table actually rendered into the display widget
+        rendered = str(app.query_one("#display", Static).render())
+        assert "CPU (pkg-0)" in rendered
+        assert "TOTAL" in rendered
         # pause key freezes display state
         await pilot.press("p")
         assert app.state.paused is True
