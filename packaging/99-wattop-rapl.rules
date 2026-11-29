@@ -1,0 +1,27 @@
+# 99-wattop-rapl.rules — LAST RESORT fallback for RAPL energy_uj
+# permissions (wattop PLAN §5.1). Prefer wattop-rapl.conf (tmpfiles),
+# then wattop-perms.service. Ship this only if both fail on the host.
+#
+# Install:
+#   sudo cp packaging/99-wattop-rapl.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=powercap
+#
+# IMPORTANT — read before using:
+# Matching on the *driver* (intel_rapl_msr / xe) is NOT correct here:
+# powercap devices are not bound to that driver's bus, so a
+# DRIVER== rule never fires for them. xe is a GPU driver and never touches
+# the powercap subsystem at all. The rule must match the powercap
+# SUBSYSTEM instead.
+#
+# Powercap devices are created/registered by the intel_rapl driver at
+# module load; kernel 6.x+ emits an add/change uevent per
+# /sys/class/powercap/intel-rapl* device, which this rule uses to apply the
+# group/mode. On kernels where no uevent fires after the fact, the rule
+# silently does nothing — that is exactly why it is documented as a
+# fallback, and why the tmpfiles rule is primary.
+
+# Socket/pseudo domains (intel-rapl:0, ...) and nested domain dirs
+# (intel-rapl:0:package-0, ...:dram) are covered: KERNEL matches the
+# prefix in both cases.
+ACTION=="change", SUBSYSTEM=="powercap", KERNEL=="intel-rapl*", GROUP="powermon", MODE="0440"
+ACTION=="add", SUBSYSTEM=="powercap", KERNEL=="intel-rapl*", GROUP="powermon", MODE="0440"
