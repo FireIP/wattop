@@ -107,6 +107,76 @@ def test_missing_source_partial(monkeypatch):
     assert "partial" in text
 
 
+def _partial_sampler(monkeypatch):
+    """CPU producing watts; Arc never fed -> total.partial always true."""
+    clock = {"t": 10.0}
+    import wattop.pipeline as pl
+    monkeypatch.setattr(pl.time, "monotonic", lambda: clock["t"])
+    g = SourceGroup(pipelines=[
+        PowerPipeline(source_id="cpu", label="CPU", source=_Static(),
+                      energy_sensor="energy.rapl.package-0",
+                      counter_unit="uJ", max_range=1e12, limit_w=140),
+        PowerPipeline(source_id="arc", label="Arc", source=_Static(),
+                      energy_sensor="energy.arc.card"),
+    ])
+    s = Sampler(g)
+    g.tick({"cpu": {"energy.rapl.package-0": [
+        Reading("energy.rapl.package-0", "power", 1e6, "uJ", 10.0, "p")]}})
+    clock["t"] = 11.0
+    g.tick({"cpu": {"energy.rapl.package-0": [
+        Reading("energy.rapl.package-0", "power", 2e6, "uJ", 11.0, "p")]}})
+    return s
+
+
+def test_partial_total_fits_narrow_width(monkeypatch):
+    """Regression: the TOTAL (partial) row lacked [:width]; with the default
+    arc=n/a wiring any <=60-col terminal wrapped the row and broke alignment."""
+    s = _partial_sampler(monkeypatch)
+    prof = pick_profile("ascii")
+    for width in (50, 60, 80):
+        lines = compose_screen(s, prof, ScreenState(), width=width)
+        assert all(len(row) <= width for row in lines), (width, lines)
+        total = [r for r in lines if "TOTAL" in r][0]
+        assert "partial" in total, total   # marker not clipped either
+
+
+def test_paused_header_visible_at_80(monkeypatch):
+    """Regression: PAUSED was appended after 76 header chars and [:width]
+    left 'PA' at 80 cols."""
+    s = _populated_sampler(monkeypatch)
+    lines = compose_screen(s, pick_profile("ascii"), ScreenState(paused=True),
+                           width=80)
+    assert "PAUSED" in lines[0]
+
+
+def test_stale_source_bar_is_empty(monkeypatch):
+    """Regression: a stale cell showed a filled bar + overshoot marker while
+    Now read n/a."""
+    s = _partial_sampler(monkeypatch)
+    stale_cpu = next(p for p in s.group.pipelines if p.source_id == "cpu")
+    stale_cpu.latest_watts = 199.0    # over the 140 W limit -> would show "!"
+    stale_cpu.latest_t = -1e9         # ancient timestamp -> stale
+    lines = compose_screen(s, pick_profile("ascii"), ScreenState(), width=80)
+    cpu_line = [r for r in lines if "CPU" in r][0]
+    assert "n/a" in cpu_line
+    assert "####" not in cpu_line     # no filled bar while Now is n/a
+    assert "!" not in cpu_line        # no overshoot marker either
+
+
+def test_display_text_palette_depth(monkeypatch):
+    """--colors picks the SGR depth (regression: the axis was dead code):
+    16 -> basic ANSI names, 256 -> color() codes, truecolor -> hex."""
+    from wattop.app import WattopApp
+
+    s = _populated_sampler(monkeypatch)
+    for colors, expect in (("16", "cyan"), ("256", "color(51)"),
+                           ("truecolor", "#00d7ff")):
+        app = WattopApp(sampler=s, cfg=Config(charset="ascii", colors=colors))
+        text = app._display_text([" CPU (pkg-0)    41.0W", " ----"])
+        styles = {span.style for span in text.spans}
+        assert expect in styles, (colors, styles)
+
+
 def test_bar_rendering_clamps_overshoot():
     prof = pick_profile("ascii")
     b = bar(2.0, 10, prof)          # 200% of limit
@@ -177,7 +247,61 @@ async def test_textual_pilot_renders_and_keys(charset, colors, size):
         # graph toggle
         await pilot.press("g")
         assert app.state.graph_lines_only is True
-        # reset
+        # reset zeroes the min/max/avg stats the table shows
         await pilot.press("r")
+        await pilot.pause()
+        assert s.group.pipelines[0].stats.count == 0
+        # +/- retimes the refresh timer (regression: it kept old cadence)
+        await pilot.press("plus")
+        await pilot.pause()
+        assert app.sampler.interval == 0.75
+        assert app._refresh_interval == 0.75
+        # source lines are colourised per source (PLAN 9 palette)
+        spans = app.query_one("#display", Static).render().spans
+        assert spans, "no per-source styling applied"
     # after exit, sampler stopped
     assert not s._thread.is_alive()
+
+
+@pytest.mark.asyncio
+async def test_pause_freezes_oneline_output():
+    """Regression: --oneline re-read live totals behind the PAUSED banner,
+    so the display kept updating while state.paused was True."""
+    import time as _t
+
+    from textual.widgets import Static
+
+    from wattop.app import WattopApp
+
+    class S:
+        name = "s"
+        def available(self): return True
+        def sample(self): return []
+        def meta(self): return {}
+
+    g = SourceGroup(pipelines=[PowerPipeline(
+        source_id="cpu", label="CPU", source=S(),
+        energy_sensor="e", counter_unit="uJ", max_range=1e12, limit_w=140)])
+    s = Sampler(g)
+    app = WattopApp(sampler=s, cfg=Config(), oneline=True)
+    async with app.run_test(size=(80, 24)) as pilot:
+        now = _t.monotonic()
+        g.tick({"cpu": {"e": [Reading("e", "power", 1e6, "uJ", now, "p")]}})
+        await pilot.pause()
+        await pilot.press("p")           # freeze first (latches on next refresh)
+        app._refresh()
+        content = str(app.query_one("#display", Static).render())
+        # plausible live change: +1 J over ~1 s = 1 W (small deltas survive
+        # the plausibility rule; a huge one would be discarded and prove
+        # nothing). on_mount already started the sampler.
+        _t.sleep(1.05)
+        g.tick({"cpu": {"e": [Reading("e", "power", 2e6, "uJ",
+                                      _t.monotonic(), "p")]}})
+        app._refresh()
+        assert str(app.query_one("#display", Static).render()) == content
+        # resume: the display must actually move now -> proves the fixture
+        # changed the total and the freeze was real, not a static render
+        await pilot.press("p")
+        app._refresh()
+        moved = str(app.query_one("#display", Static).render())
+        assert moved != content and "1 W" in moved

@@ -23,5 +23,10 @@
 # Socket/pseudo domains (intel-rapl:0, ...) and nested domain dirs
 # (intel-rapl:0:package-0, ...:dram) are covered: KERNEL matches the
 # prefix in both cases.
-ACTION=="change", SUBSYSTEM=="powercap", KERNEL=="intel-rapl*", GROUP="powermon", MODE="0440"
-ACTION=="add", SUBSYSTEM=="powercap", KERNEL=="intel-rapl*", GROUP="powermon", MODE="0440"
+#
+# powercap devices have no device node, so udev's MODE/GROUP keys (which
+# apply to devnodes) would do nothing here; the sysfs attribute file must
+# be chmod/chgrp'd explicitly via RUN+. $env{DEVNAME} is unset for these
+# devices; the counters live under the device's sysfs dir.
+ACTION=="change", SUBSYSTEM=="powercap", KERNEL=="intel-rapl*", RUN+="/bin/sh -c 'test -e /sys/class/powercap/%k/energy_uj && chmod 0440 /sys/class/powercap/%k/energy_uj && chgrp powermon /sys/class/powercap/%k/energy_uj'"
+ACTION=="add", SUBSYSTEM=="powercap", KERNEL=="intel-rapl*", RUN+="/bin/sh -c 'test -e /sys/class/powercap/%k/energy_uj && chmod 0440 /sys/class/powercap/%k/energy_uj && chgrp powermon /sys/class/powercap/%k/energy_uj'"

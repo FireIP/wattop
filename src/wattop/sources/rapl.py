@@ -16,12 +16,6 @@ from pathlib import Path
 from ..model import Reading
 from .base import read_int_file, read_str_file, sysroot
 
-POWERCAP_GLOBS = (
-    "class/powercap/intel-rapl*",       # canonical
-    "class/powercap/intel-rapl.0*",     # UNVERIFIED alternate naming
-)
-
-
 class Domain:
     """One RAPL domain (package-N, dram, core, uncore)."""
 
@@ -46,15 +40,12 @@ class RaplSource:
         self._domains: list[Domain] | None = None
 
     # -- discovery ---------------------------------------------------------
-    def _powercap_base(self) -> Path | None:
-        for glob in POWERCAP_GLOBS:
-            matches = list(self.root.glob(glob))
-            if matches:
-                return self.root
-        return None
-
     def discover(self) -> list[Domain]:
-        """Enumerate readable intel-rapl domains."""
+        """Enumerate intel-rapl domains (readability checked at sample time).
+
+        UNVERIFIED: some kernels have been reported to use the alternate
+        naming `intel-rapl.0*`; the `intel-rapl*` glob below matches both.
+        """
         base = self.root / "class" / "powercap"
         domains: list[Domain] = []
         try:
@@ -76,7 +67,9 @@ class RaplSource:
     def available(self) -> bool:
         if self._domains is None:
             self._domains = self.discover()
-        return any((d.energy_path).exists() for d in self._domains)
+        # exists() lies: energy_uj is root-only on stock kernels and stat()
+        # still succeeds; probe the actual read.
+        return any(read_int_file(d.energy_path) is not None for d in self._domains)
 
     def sample(self) -> list[Reading]:
         if self._domains is None:
@@ -106,7 +99,7 @@ class RaplSource:
             "domains": [
                 {
                     "name": d.name,
-                    "energy_uj_readable": (d.energy_path).exists(),
+                    "energy_uj_readable": read_int_file(d.energy_path) is not None,
                     "max_energy_range_uj": d.max_range,
                     "pl1_w": d.pl1_w,
                     "pl2_w": d.pl2_w,

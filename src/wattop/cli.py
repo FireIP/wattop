@@ -29,7 +29,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--report", metavar="FILE",
                    help="with --probe: write a redacted report bundle")
     p.add_argument("--once", action="store_true",
-                   help="single snapshot, then exit")
+                   help="single snapshot, then exit (exclusive with --probe)")
     p.add_argument("--json", action="store_true", help="JSON output (with --once)")
     p.add_argument("--log", metavar="CSV", help="log power CSV in parallel with TUI")
     p.add_argument("--log-sensors", metavar="CSV", help="log aux sensors CSV")
@@ -159,6 +159,9 @@ def _wall_estimate(rep: dict, cfg: Config) -> float | None:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     cfg = merged_config(args)
+    if args.probe and args.once:
+        print("wattop: --probe and --once are mutually exclusive; using --probe",
+              file=sys.stderr)
     if args.probe:
         return cmd_probe(args, cfg)
     if args.once:
@@ -168,10 +171,10 @@ def main(argv: list[str] | None = None) -> int:
 
         sampler = make_sampler(args, cfg)
         sampler.start()
-        httpd, _ = serve(sampler.group, sampler.aux_latest, args.exporter,
+        httpd, _ = serve(sampler.group, sampler.aux_snapshot, args.exporter,
                          block=False)
-        print(f"exporter on http://{args.exporter.lstrip(':') and ''}"
-              f"{args.exporter}/metrics (Ctrl-C to stop)")
+        host = "localhost" if args.exporter.startswith(":") else ""
+        print(f"exporter on http://{host}{args.exporter}/metrics (Ctrl-C to stop)")
         try:
             while True:
                 time.sleep(1)

@@ -28,6 +28,18 @@ def test_unreadable_energy_shows_na(fake_sysfs, monkeypatch):
     assert "energy.rapl.dram" in ids            # readable -> kept
 
 
+def test_unreadable_energy_marks_source_unavailable(tmp_path):
+    """available()/meta() must probe readability, not existence: root-only
+    energy_uj passes exists() (stat works) but fails the read."""
+    make_rapl_tree(tmp_path, dram=False, readable=False)
+
+    from wattop.sources.rapl import RaplSource
+
+    rapl = RaplSource(root=str(tmp_path))
+    assert rapl.available() is False
+    assert rapl.meta()["domains"][0]["energy_uj_readable"] is False
+
+
 def test_read_int_file_swallows_errors(tmp_path):
     good = tmp_path / "x"
     good.write_text("42")

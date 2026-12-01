@@ -23,6 +23,7 @@ def test_negative_or_zero_ignored():
     acc.add_joules(-5)
     acc.add_watts(100, 0.0)
     acc.add_watts(None, 1.0)
+    acc.add_watts(-30, 1.0)   # negative instant watts ignored too
     assert acc.joules == 0
 
 

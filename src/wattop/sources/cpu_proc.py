@@ -18,6 +18,7 @@ class CpuProcSource:
     def __init__(self, root: str | None = None) -> None:
         self.root = sysroot(root)
         self._psutil = None
+        self._throttle_prev: dict[str, int] = {}
 
     def _mod(self):
         if self._psutil is None:
@@ -59,19 +60,29 @@ class CpuProcSource:
                 out.append(Reading(f"freq.cpu.{cpu}", "freq",
                                    v / 1000.0, "MHz", t, "package"))
                 break
-        # thermal throttle counters -> flag when any count > 0
-        total_throttle = 0
+        # thermal throttle counters are boot-cumulative: emitting the total
+        # would paint the UI "throttled" forever after one event. Flag rises
+        # only while a counter increases since the previous sample; hidden
+        # entirely when no counter is readable.
         try:
             paths = list((self.root / "devices" / "system" / "cpu").glob("cpu*/thermal_throttle/*_count"))
         except OSError:
             paths = []
+        rose = False
+        seen = False
         for p in paths:
             v = read_int_file(p)
-            if v:
-                total_throttle += v
-        if paths:
+            if v is None:
+                continue
+            seen = True
+            key = str(p)
+            prev = self._throttle_prev.get(key)
+            if prev is not None and v > prev:
+                rose = True
+            self._throttle_prev[key] = v
+        if seen:
             out.append(Reading("flag.cpu.throttle", "flag",
-                               float(total_throttle), "", t, "package"))
+                               1.0 if rose else 0.0, "", t, "package"))
         return out
 
     def meta(self) -> dict:

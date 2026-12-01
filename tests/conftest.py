@@ -30,9 +30,10 @@ def make_rapl_tree(root: Path, *, dram: bool = True, readable: bool = True,
     if readable:
         _w(pkg / "energy_uj", str(pkg_energy) + "\n")
     else:
-        # exists but unreadable (root-only): emulate via a directory-less
-        # unreadable file is faked in tests; here just create it.
-        _w(pkg / "energy_uj", str(pkg_energy) + "\n")
+        # root-only emulation: a directory at energy_uj makes read_text()
+        # raise IsADirectoryError (an OSError) even when tests run as root.
+        (pkg / "energy_uj").parent.mkdir(parents=True, exist_ok=True)
+        (pkg / "energy_uj").mkdir()
     if dram:
         dram_dir = base / "intel-rapl:0:memory:0"
         _w(dram_dir / "name", "dram\n")

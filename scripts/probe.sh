@@ -69,8 +69,9 @@ redact() {
   local -a sed_args=(-E
     # UUIDs, incl. NVML "GPU-<uuid>" / NVML-UUID= lines (prefix is kept)
     -e 's/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/REDACTED-UUID/g'
-    # MAC addresses
-    -e 's/\b[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}\b/REDACTED-MAC/g'
+    # MAC addresses (colon, dash, or Cisco dotted form)
+    -e 's/\b([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}\b/REDACTED-MAC/g' \
+    -e 's/\b[0-9a-fA-F]{4}\.[0-9a-fA-F]{4}\.[0-9a-fA-F]{4}\b/REDACTED-MAC/g'
     # serial numbers ("Serial Number : 13225...", "serial=...")
     -e 's/(Serial([[:space:]]+Number)?[[:space:]]*[:=][[:space:]]*).*/\1REDACTED-SERIAL/I'
   )

@@ -18,7 +18,7 @@ CHANNELS = {
     "temp": ("temp", "C", 1000.0),
     "fan": ("fan", "rpm", 1.0),
     "in": ("volt", "V", 1000.0),
-    "curr": ("volt", "A", 1000.0),
+    "curr": ("curr", "A", 1000.0),
     "power": ("power", "W", 1000000.0),
 }
 

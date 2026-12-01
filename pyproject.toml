@@ -11,6 +11,7 @@ requires-python = ">=3.11"
 license = { file = "LICENSE" }
 dependencies = [
     "textual>=0.60",
+    "rich>=13",            # imported directly (wattop.app), do not rely on textual's pin
     "nvidia-ml-py>=12.535",
     "psutil>=5.9",
 ]

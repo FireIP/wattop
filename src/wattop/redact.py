@@ -16,7 +16,9 @@ from __future__ import annotations
 
 import re
 
-_MAC = re.compile(r"\b([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}\b")
+_MAC = re.compile(
+    r"\b(?:[0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}\b"        # colon/dash pairs
+    r"|\b[0-9a-fA-F]{4}\.[0-9a-fA-F]{4}\.[0-9a-fA-F]{4}\b")  # Cisco dots
 #: GPU-/MIG- prefixed and plain 8-4-4-4-12 UUIDs
 _UUID = re.compile(
     r"\b(?:GPU-|MIG-)?[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}"
@@ -55,6 +57,7 @@ def redact(text: str, hostname: str | None = None) -> str:
     out = _NVME_DEV.sub(r"\1\2[REDACTED-SERIAL]", out)
     out = _LABELLED.sub(r"\1\2[REDACTED]", out)
     if hostname and len(hostname) > 1:
+        # hostnames are case-insensitive; match case-variant occurrences too
         out = re.sub(rf"(?<![\w-]){re.escape(hostname)}(?![\w-])",
-                     "[REDACTED-HOST]", out)
+                     "[REDACTED-HOST]", out, flags=re.IGNORECASE)
     return out

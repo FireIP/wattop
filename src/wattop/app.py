@@ -13,7 +13,8 @@ from textual.binding import Binding
 from textual.widgets import Static
 
 from .render import Profile, pick_profile
-from .screen import ScreenState, compose_screen
+from .screen import (COLOR_DEPTH, SOURCE_COLORS, SOURCE_PALETTE, ScreenState,
+                     compose_screen)
 
 
 class WattopApp(App[None]):
@@ -46,6 +47,8 @@ class WattopApp(App[None]):
         )
         self.oneline = oneline
         self._frozen_lines: list[str] | None = None
+        self._timer = None
+        self._refresh_interval = 1.0
         self._log = None
         self._sensor_log = None
         self._log_path = log_path
@@ -64,8 +67,14 @@ class WattopApp(App[None]):
 
             self._sensor_log = SensorCsv(self._sensor_log_path)
         self.sampler.start()
-        self.set_interval(max(self.cfg.interval, 0.25), self._refresh)
+        self._restart_timer()
         self._refresh()
+
+    def _restart_timer(self) -> None:
+        if self._timer is not None:
+            self._timer.stop()
+        self._refresh_interval = max(self.sampler.interval, 0.25)
+        self._timer = self.set_interval(self._refresh_interval, self._refresh)
 
     # -- refresh -------------------------------------------------------------
     def _refresh(self) -> None:
@@ -74,25 +83,49 @@ class WattopApp(App[None]):
             if self._log:
                 self._log.write(self.sampler.group)
             if self._sensor_log:
-                self._sensor_log.write_readings(self.sampler.aux_latest)
+                self._sensor_log.write_readings(self.sampler.aux_snapshot())
             if self.state.paused and self._frozen_lines is not None:
                 lines = self._frozen_lines
             else:
                 lines = compose_screen(
                     self.sampler, self.profile, self.state, width=width,
                 )
+                if self.oneline:
+                    lines = self._compact_one_line()
                 if self.state.paused:
+                    # freeze the FINAL lines: freezing pre-compaction lines
+                    # let --oneline keep re-reading live totals behind the
+                    # PAUSED banner
                     self._frozen_lines = lines
-            if self.oneline:
-                lines = self._compact_one_line(lines)
-            # Text() bypasses Textual markup parsing, which would otherwise
-            # swallow "[q]uit"-style key hints as style tags
-            self.query_one("#display", Static).update(Text("\n".join(lines)))
+            self.query_one("#display", Static).update(self._display_text(lines))
         except Exception as exc:  # noqa: BLE001 - TUI must not crash the app
             self.query_one("#display", Static).update(
                 Text(f"wattop render error: {exc}"))
 
-    def _compact_one_line(self, lines: list[str]) -> list[str]:
+    def _display_text(self, lines: list[str]) -> Text:
+        """Colour source rows per source (PLAN 9: consistent across table
+        and graph). Emitted SGR depth follows --colors: `16` uses basic ANSI
+        names only (safe on the Linux VT console), `256` xterm-256 codes,
+        `truecolor` hex."""
+        depth = COLOR_DEPTH.get(self.profile.colors, 0)
+        palette = [SOURCE_PALETTE[c][depth] for c in SOURCE_COLORS]
+        styles = {p.label: palette[i % len(palette)]
+                  for i, p in enumerate(self.sampler.group.pipelines)}
+        text = Text()
+        last = len(lines) - 1
+        for i, line in enumerate(lines):
+            body = line[1:] if line.startswith(" ") else line
+            style = None
+            best = -1
+            for label, col in styles.items():   # longest label wins:
+                if len(label) > best and body.startswith(label):
+                    style, best = col, len(label)
+            text.append(line, style=style)
+            if i < last:
+                text.append("\n")
+        return text
+
+    def _compact_one_line(self) -> list[str]:
         """--oneline: total + one sparkline, minimal."""
         total = self.sampler.group.total()
         tw = f"{total.watts:.0f} W" if total.watts is not None else "n/a"
@@ -108,10 +141,14 @@ class WattopApp(App[None]):
     def action_faster(self) -> None:
         self.cfg.interval = max(0.25, self.sampler.interval - 0.25)
         self.sampler.interval = self.cfg.interval
+        self._restart_timer()
+        self._refresh()
 
     def action_slower(self) -> None:
         self.cfg.interval = min(10.0, self.sampler.interval + 0.25)
         self.sampler.interval = self.cfg.interval
+        self._restart_timer()
+        self._refresh()
 
     def action_graph(self) -> None:
         if self.state.show_graph:

@@ -10,7 +10,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Iterable, Literal
 
-Kind = Literal["power", "temp", "fan", "volt", "freq", "util", "mem", "flag"]
+Kind = Literal["power", "temp", "fan", "volt", "curr", "freq", "util", "mem", "flag"]
 
 
 @dataclass
@@ -102,9 +102,11 @@ class CounterDelta:
     Discard rules (PLAN 7.1):
       - first sample: no baseline, return None (does not count as a discard)
       - non-positive dt: discard
-      - negative delta not explained by wrap: discard, keep new baseline
+      - negative delta not explained by a *plausible* wrap (previous value
+        near the top of the range): discard, keep new baseline
       - implied power > implausible_factor * limit_w: discard, keep new baseline
-    Every discard increments `discards` and is shown in the debug view.
+    Every discard increments `discards` (exposed via
+    `sampler.report()["discards"]`, e.g. `--once --json`).
     """
 
     def __init__(
@@ -129,15 +131,37 @@ class CounterDelta:
             self._last, self._last_t = value, t
             return None
         dt = t - self._last_t
+        if dt <= 0.0:
+            self.discards += 1
+            self._last, self._last_t = value, t
+            return None
         delta = value - self._last
         if delta < 0.0:
+            # A drop is a WRAP only if the previous reading sat near the top
+            # of the range: the unaccounted span (max_range - last) is energy
+            # that must have accrued within dt, so tolerate at most
+            # implausible_factor * limit_w * dt (1% of the range when the
+            # limit is unknown, e.g. the dram pipeline). A counter RESET
+            # (module reload, resume zeroing energy_uj) lands anywhere and
+            # must re-baseline — never fabricate max_range/dt phantom watts.
             if self.max_range and self.max_range > 0.0:
-                delta += self.max_range  # counter wrapped
+                if self.limit_w:
+                    tol = self.implausible_factor * self.limit_w * dt
+                else:
+                    tol = 0.01 * self.max_range
+                if self._last >= self.max_range - tol:
+                    delta += self.max_range
+                else:
+                    self.discards += 1
+                    self._last, self._last_t = value, t
+                    return None
             else:
                 self.discards += 1
                 self._last, self._last_t = value, t
                 return None
-        if dt <= 0.0:
+        if delta < 0.0:
+            # wrap correction still negative: observed drop exceeds
+            # max_range (mis-reported max_energy_range_uj, rescaled counter)
             self.discards += 1
             self._last, self._last_t = value, t
             return None
@@ -167,7 +191,9 @@ class EnergyAccumulator:
             self.joules += j
 
     def add_watts(self, watts: float | None, dt: float) -> None:
-        if watts is None or dt <= 0.0:
+        # energy is monotonic: negative watts (transient bad instant reading)
+        # must not push a Prometheus counter backwards
+        if watts is None or watts < 0.0 or dt <= 0.0:
             return
         self.joules += watts * dt
 
@@ -204,7 +230,8 @@ class PowerCell:
 
     @property
     def fraction(self) -> float | None:
-        """Bar fraction, clamped at 1.0; overshoot shown separately."""
+        """Bar fraction as raw ratio (may exceed 1.0); render.bar() clamps
+        and draws the overshoot marker."""
         if self.watts is None or not self.limit_w:
             return None
         return self.watts / self.limit_w

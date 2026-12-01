@@ -55,10 +55,16 @@ def load_config(path: Path | None = None) -> Config:
         data = tomllib.loads(p.read_text())
     except (OSError, tomllib.TOMLDecodeError):
         return cfg
-    top = {"interval", "base_offset_w", "psu_efficiency", "price_per_kwh",
-           "charset", "colors"}
-    for k in top:
+    # malformed values (wrong TOML type, non-numeric) degrade to defaults:
+    # a config typo must not crash the tool.
+    for k in ("interval", "base_offset_w", "psu_efficiency", "price_per_kwh"):
         if k in data:
+            try:
+                setattr(cfg, k, float(data[k]))
+            except (ValueError, TypeError):
+                pass
+    for k in ("charset", "colors"):
+        if k in data and isinstance(data[k], str):
             setattr(cfg, k, data[k])
     src = data.get("sources", {})
     if "arc" in src:
@@ -68,10 +74,13 @@ def load_config(path: Path | None = None) -> Config:
         cfg.nvidia = str(src["nvidia"])
     if "nvidia_exclude" in src:
         ex = src["nvidia_exclude"]
-        cfg.nvidia_exclude = ",".join(ex) if isinstance(ex, list) else str(ex)
+        cfg.nvidia_exclude = ",".join(map(str, ex)) if isinstance(ex, list) else str(ex)
     iv = data.get("intervals", {})
     if "arc" in iv:
-        cfg.arc_interval = float(iv["arc"])
+        try:
+            cfg.arc_interval = float(iv["arc"])
+        except (ValueError, TypeError):
+            pass
     sens = data.get("sensors", {})
     if "enabled" in sens:
         cfg.sensors_enabled = bool(sens["enabled"])

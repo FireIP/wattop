@@ -104,15 +104,18 @@ class Sampler:
         for sid, (fut, submitted) in list(self._inflight.items()):
             if not fut.done():
                 if now - submitted > self.source_timeout:
-                    self.errors[sid] = "timeout"
+                    with self._lock:
+                        self.errors[sid] = "timeout"
                 continue  # still in flight: source ages via stale check
             self._inflight.pop(sid)
             try:
                 readings = fut.result()
-                self.errors.pop(sid, None)
+                with self._lock:
+                    self.errors.pop(sid, None)
             except Exception as exc:  # noqa: BLE001 - source failure -> n/a
                 readings = {}
-                self.errors[sid] = f"{type(exc).__name__}: {exc}"
+                with self._lock:
+                    self.errors[sid] = f"{type(exc).__name__}: {exc}"
             if sid in self._aux_names:
                 aux_readings[sid] = readings
             else:
@@ -120,10 +123,11 @@ class Sampler:
         # sources skipped this tick keep last values; staleness is checked by
         # cell() against stale_after, so do NOT overwrite their latest.
         self.group.tick(grouped)
-        for readings in aux_readings.values():
-            for _sid, rs in readings.items():
-                for r in rs:
-                    self.aux_latest[r.sensor_id] = r
+        with self._lock:
+            for readings in aux_readings.values():
+                for _sid, rs in readings.items():
+                    for r in rs:
+                        self.aux_latest[r.sensor_id] = r
         with self._lock:
             self.discards_total = sum(p.delta.discards for p in self.group.pipelines)
 
@@ -138,8 +142,11 @@ class Sampler:
         for s in self.group.aux:
             for _sid, rs in _safe_sample(s).items():
                 for r in rs:
-                    self.aux_latest[r.sensor_id] = r
-        self.discards_total = sum(p.delta.discards for p in self.group.pipelines)
+                    with self._lock:
+                        self.aux_latest[r.sensor_id] = r
+        with self._lock:
+            self.discards_total = sum(p.delta.discards
+                                      for p in self.group.pipelines)
         return self.report(now)
 
     def report(self, now: float | None = None) -> dict:
@@ -172,5 +179,16 @@ class Sampler:
             },
             "energy_wh": sum(c.energy_wh for c in cells),
             "discards": self.discards_total,
-            "errors": dict(self.errors),
+            "errors": self.errors_snapshot(),
         }
+
+    def errors_snapshot(self) -> dict[str, str]:
+        with self._lock:
+            return dict(self.errors)
+
+    def aux_snapshot(self) -> dict:
+        """Locked shallow copy of latest aux readings. UI/CSV/Prometheus
+        MUST iterate this, never the live dict: new sensor ids appearing
+        mid-frame resize it -> RuntimeError during iteration."""
+        with self._lock:
+            return dict(self.aux_latest)

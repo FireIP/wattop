@@ -47,6 +47,31 @@ def test_repeated_wraps_accumulate_correctly():
     assert total == 2000  # 5 * 400 across wraps
 
 
+def test_midrange_reset_discarded_without_limit():
+    """DRAM pipeline: max_range set, limit_w=None. A counter reset (module
+    reload / resume) must re-baseline, not fabricate max_range/dt watts."""
+    d = CounterDelta(max_range=2_147_483_647 * 1e-6)  # joules, 0xFFFFFFFF uJ
+    assert d.update(1500.0, t=0.0) is None
+    assert d.update(0.0, t=1.0) is None       # reset at ~70% of range
+    assert d.discards == 1
+
+
+def test_wrap_near_top_accepted_without_limit():
+    """The same source with a genuine wrap (previous reading near the top)
+    still accumulates."""
+    d = CounterDelta(max_range=1000.0)        # no limit_w
+    d.update(995.0, t=0.0)
+    iv = d.update(3.0, t=1.0)                 # wrapped: 3 + 1000 - 995 = 8
+    assert iv is not None and iv.joules == 8
+
+
+def test_drop_beyond_max_range_discarded():
+    d = CounterDelta(max_range=1000, limit_w=140)
+    d.update(1200, t=0.0)                     # above reported range
+    assert d.update(100, t=1.0) is None       # drop > max_range
+    assert d.discards == 1
+
+
 def test_zero_dt_discarded():
     d = CounterDelta(max_range=1000)
     d.update(100, t=5.0)

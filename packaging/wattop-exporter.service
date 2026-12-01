@@ -16,7 +16,7 @@ After=network-online.target
 
 [Service]
 Type=simple
-ExecStart=%h/.local/bin/wattop --exporter :9101 --oneline
+ExecStart=%h/.local/bin/wattop --exporter :9101
 Restart=on-failure
 RestartSec=5
 # No root: relies on the powermon group for RAPL and user access to

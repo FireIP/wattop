@@ -58,6 +58,7 @@ fallback that applies the same chmod/chgrp after module load:
 
 ```bash
 sudo cp packaging/wattop-perms.service /etc/systemd/system/
+sudo systemctl daemon-reload
 sudo systemctl enable --now wattop-perms.service
 ```
 
@@ -70,6 +71,8 @@ fallback only.
 sudo rm -f /etc/tmpfiles.d/wattop-rapl.conf /etc/modules-load.d/intel-rapl.conf
 sudo systemctl disable --now wattop-perms.service 2>/dev/null || true
 sudo rm -f /etc/systemd/system/wattop-perms.service
+sudo rm -f /etc/udev/rules.d/99-wattop-rapl.rules
+sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=powercap 2>/dev/null || true
 sudo gpasswd -d "$USER" powermon
 ```
 

@@ -63,6 +63,25 @@ def test_developer_useful_data_survives():
         assert needed in out, f"over-redacted: {needed}"
 
 
+def test_mac_and_host_case_variants():
+    """Regression: dash/dot MAC forms and case-variant hostnames must not
+    survive (they leaked with the original colon-only / case-sensitive rules)."""
+    out = redact(
+        "link 00-11-22-33-44-55\n"
+        "bios aabb.ccdd.eeff\n"
+        "MIG-GPU-5d238c8f-1a2b-3c4d-5e6f-778899aabbcc\n",
+        hostname=HOST,
+    )
+    for secret in ("00-11-22-33-44-55", "aabb.ccdd.eeff", "5d238c8f"):
+        assert secret not in out, f"leaked: {secret}"
+    # hostname is case-insensitive: mixed-case occurrences are swept too
+    out = redact("Host Fujitsu-Workstation-7 up", hostname=HOST)
+    assert "Fujitsu-Workstation-7" not in out
+    # but the colon-pair form must still match, and PCI addrs must survive
+    assert "00:11:22:33:44:55" not in redact("ether 00:11:22:33:44:55")
+    assert "0000:19:00.0" in redact("0000:19:00.0", hostname=HOST)
+
+
 def test_bare_hostname_sweep():
     out = redact("topology: fujitsu-workstation-7 is mine", hostname=HOST)
     assert "fujitsu-workstation-7" not in out

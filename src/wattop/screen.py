@@ -15,6 +15,20 @@ from .sampler import Sampler
 
 SOURCE_COLORS = ["cyan", "magenta", "green", "yellow", "blue", "red"]
 
+#: per-source palette by SGR depth: basic ANSI names (xterm-16), xterm-256
+#: codes, truecolor hex of the same hues. `--colors 16` guarantees emitted
+#: SGR contains no 256/truecolor bytes for Linux VT consoles
+#: (docs/HOST-VALIDATION.md step 2.3).
+SOURCE_PALETTE = {
+    "cyan":    ("cyan",    "color(51)",  "#00d7ff"),
+    "magenta": ("magenta", "color(201)", "#ff00ff"),
+    "green":   ("green",   "color(46)",  "#00ff87"),
+    "yellow":  ("yellow",  "color(226)", "#ffd75f"),
+    "blue":    ("blue",    "color(33)",  "#5f87ff"),
+    "red":     ("red",     "color(196)", "#ff5f5f"),
+}
+COLOR_DEPTH = {"16": 0, "256": 1, "truecolor": 2}
+
 
 @dataclass
 class ScreenState:
@@ -45,12 +59,14 @@ def compose_screen(
     interval = now["interval"]
     lines: list[str] = []
 
-    # header
-    status = "PAUSED (sampling continues)" if state.paused else ""
-    header = (f" wattop  interval {interval:.2f}s  "
-              f"[q]uit [p]ause [+/-]int [g]graph [s]sensors [r]eset")
-    if status:
-        header += "  " + status
+    # header: when paused, replace the key-hint block (appending the banner
+    # overflowed [:width] at 80 cols and showed only "PA")
+    if state.paused:
+        header = (f" wattop  interval {interval:.2f}s  "
+                  f"PAUSED (sampling continues)  press [p] to resume")
+    else:
+        header = (f" wattop  interval {interval:.2f}s  "
+                  f"[q]uit [p]ause [+/-]int [g]graph [s]sensors [r]eset")
     lines.append(header[:width])
     lines.append(profile.sep * width)
 
@@ -65,15 +81,18 @@ def compose_screen(
     label_w = max([len(c.label) for c in cells] + [12]) + 2
     table_w = width - 1
     # row = 1 (lead) + 3*9 (Now/Avg/Max) + 8 (Limit) + 2 (gap) + bar_w
-    #       + 1 (overshoot '!') + 5 ("  n/a"); reserve the n/a + marker room
-    bar_w = max(4, width - label_w - 44)
+    #       + 1 (overshoot '!') + 5 ("  n/a"); reserve the n/a + marker room.
+    # floor 0: at very narrow widths the bar disappears but the markers
+    # survive (a positive floor pushed the tail past [:width]).
+    bar_w = max(0, width - label_w - 44)
     lines.append(f" {'Source':<{label_w}}{'Now':>9}{'Avg':>9}"
                  f"{'Max':>9}{'Limit':>8}  Bar".rstrip()[:width])
     for c in cells:
         avg = _avg(sampler, c.source_id)
         mx = _mx(sampler, c.source_id)
-        frac = c.fraction
-        barstr = bar(frac, bar_w, profile, c.over_limit)
+        # stale/no-reading: show "-" bar, no overshoot marker (Now shows n/a)
+        frac = c.fraction if c.available else None
+        barstr = bar(frac, bar_w, profile, c.over_limit if c.available else False)
         line = (f" {c.label:<{label_w}}"
                 f"{_fmt(c.watts if c.available else None):>9}"
                 f"{_fmt(avg):>9}{_fmt(mx):>9}")
@@ -88,17 +107,19 @@ def compose_screen(
     tw = _fmt(total.watts) if total.watts is not None else "    n/a"
     partial = " (partial)" if total.partial else ""
     tavg = _total_series_avg(sampler)
-    lines.append(f" {'TOTAL (sensors)':<{label_w}}{tw:>9}"
-                 f"{_fmt(tavg):>9}{'':>9}{'':>8}  total{partial}")
+    # no Max/Limit blank columns (they'd push the " (partial)" marker past
+    # the clip at narrow widths); Now/Avg stay column-aligned with the rows
+    lines.append((f" {'TOTAL (sensors)':<{label_w}}{tw:>9}{_fmt(tavg):>9}"
+                  f"  total{partial}")[:width])
 
     if state.show_estimate:
         est = None
         if total.watts is not None:
             eff = state.psu_efficiency or 1.0
             est = (total.watts + state.base_offset_w) / eff
-        lines.append(f" {'est. wall':<{label_w}}{_fmt(est):>9}"
-                     f"   (offset {state.base_offset_w:.0f} W, "
-                     f"eff {state.psu_efficiency:.2f})")
+        lines.append((f" {'est. wall':<{label_w}}{_fmt(est):>9}"
+                      f"   (offset {state.base_offset_w:.0f} W, "
+                      f"eff {state.psu_efficiency:.2f})")[:width])
 
     lines.append(profile.sep * min(table_w, width))
 
@@ -177,7 +198,7 @@ def _stacked_series(sampler: Sampler, now: float, seconds: float) -> list[float]
 
 
 def _sensors_lines(sampler: Sampler, width: int, profile: Profile) -> list[str]:
-    aux = sampler.aux_latest
+    aux = sampler.aux_snapshot()
     if not aux:
         return ["  (no aux sensors found)"]
     groups: dict[str, list[str]] = {}

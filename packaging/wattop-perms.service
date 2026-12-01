@@ -18,7 +18,11 @@ Type=oneshot
 RemainAfterExit=yes
 # chmod/chgrp every energy_uj in the powercap tree, socket domains and
 # nested package/dram domains alike (find descends into intel-rapl:0:*).
-ExecStart=/bin/sh -c 'find /sys/class/powercap -maxdepth 2 -name energy_uj -exec chmod 0440 {} + -exec chgrp powermon {} +'
+# -L is required: /sys/class/powercap/intel-rapl* are symlinks into
+# /sys/devices/virtual/powercap and find does not follow them by default.
+# The class dir is flat (nested zones appear as top-level symlinks), so
+# maxdepth 2 covers every energy_uj.
+ExecStart=/bin/sh -c 'find -L /sys/class/powercap -maxdepth 2 -name energy_uj -exec chmod 0440 {} + -exec chgrp powermon {} +'
 
 [Install]
 WantedBy=multi-user.target

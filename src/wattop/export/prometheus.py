@@ -23,7 +23,7 @@ def _label(value: str) -> str:
 
 class _Handler(BaseHTTPRequestHandler):
     group: SourceGroup = None  # type: ignore[assignment]
-    aux_latest: dict = {}
+    aux_snapshot = staticmethod(lambda: {})
 
     def do_GET(self):  # noqa: N802
         if self.path.split("?")[0] not in ("/metrics", "/"):
@@ -59,7 +59,7 @@ class _Handler(BaseHTTPRequestHandler):
             lines.append(f"wattop_total_watts {total.watts:.3f}")
         lines.append(f"wattop_total_partial {1 if total.partial else 0}")
         lines += ["# TYPE wattop_aux gauge"]
-        for sid, r in list(self.aux_latest.items()):
+        for sid, r in self.aux_snapshot().items():
             if r.value is None or r.kind == "power":
                 continue
             lines.append(f'wattop_aux{{sensor="{_label(sid)}",unit="{_label(r.unit)}"}} {r.value:.3f}')
@@ -71,7 +71,7 @@ class _Handler(BaseHTTPRequestHandler):
 
 def serve(
     group: SourceGroup,
-    aux_latest: dict,
+    aux_snapshot,  # callable -> dict; MUST be a locked copy (Sampler.aux_snapshot)
     spec: str,
     block: bool = True,
 ) -> tuple[ThreadingHTTPServer, threading.Thread]:
@@ -80,7 +80,7 @@ def serve(
     httpd = ThreadingHTTPServer(
         (host or "0.0.0.0", int(port)), _Handler)
     _Handler.group = group
-    _Handler.aux_latest = aux_latest
+    _Handler.aux_snapshot = aux_snapshot
     t = threading.Thread(target=httpd.serve_forever, daemon=True)
     t.start()
     if block:
