@@ -42,6 +42,12 @@ class NvmlSource:
         self._nvm = nvm
         self._devices: list[NvmlDevice] | None = None
         self._error: str | None = None
+        # same-tick result cache: each GPU pipeline samples through one
+        # shared source (views filter per device); without this, N GPUs
+        # repeat the full NVML round-trip N times per tick. A repeat call
+        # within _CACHE_BURST_S (same tick) reuses the previous result.
+        self._cache: list[Reading] | None = None
+        self._cache_at: float = 0.0
 
     # -- lifecycle ----------------------------------------------------------
     def _module(self) -> Any:
@@ -103,14 +109,23 @@ class NvmlSource:
         return True
 
     # -- sampling -----------------------------------------------------------
+    _CACHE_BURST_S = 0.1
+
     def sample(self) -> list[Reading]:
+        now = time.monotonic()
+        if self._cache is not None and (now - self._cache_at) < self._CACHE_BURST_S:
+            return self._cache
+        out = self._sample_all(now)
+        self._cache, self._cache_at = out, now
+        return out
+
+    def _sample_all(self, t: float) -> list[Reading]:
         if self._devices is None:
             try:
                 self._ensure_devices()
             except Exception:  # noqa: BLE001
                 return []
         nvm = self._module()
-        t = time.monotonic()
         out: list[Reading] = []
         for dev in self._devices or []:
             sid = f"gpu{dev.index}"
@@ -191,6 +206,7 @@ class NvmlSource:
             "error": self._error,
             "devices": [
                 {"uuid": d.uuid, "name": d.name, "pci": d.pci,
+                 "index": d.index,
                  "energy_counter": d.uses_energy_counter or None}
                 for d in (self._devices or [])
             ],

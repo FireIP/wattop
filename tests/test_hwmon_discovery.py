@@ -58,6 +58,44 @@ def test_arc_backend_off():
     assert arc.sample() == []
 
 
+def test_arc_explicit_hwmon_backend_absent_is_unavailable(tmp_path):
+    """config `[sources] arc = hwmon` (explicit backend) with no xe node:
+    available() must be False, not an always-n/a source."""
+    arc = ArcSource(backend="hwmon", root=str(tmp_path))
+    assert not arc.available()
+    assert arc.sample() == []
+
+
+def test_arc_explicit_hwmon_backend_present(fake_sysfs):
+    """The same explicit backend works when the node exists."""
+    arc = ArcSource(backend="hwmon", root=str(fake_sysfs))
+    assert arc.available()
+    assert arc._choose() == "hwmon"
+
+
+def test_arc_requires_name_and_pci(tmp_path):
+    """Strict AND match: a node whose name is not xe must not bind even
+    when its device symlink is the Arc PCI address (multi-xe safety)."""
+    from conftest import _w
+
+    hw = tmp_path / "class" / "hwmon" / "hwmon9"
+    _w(hw / "name", "not_xe\n")                       # name mismatch
+    dev = hw / "device"
+    target = tmp_path / "devices" / "pci0000:19" / "0000:19:00.0"
+    target.mkdir(parents=True)
+    dev.symlink_to(target, target_is_directory=True)  # pci match, name no
+    _w(hw / "energy1_input", "1\n")
+    hw2 = tmp_path / "class" / "hwmon" / "hwmon10"
+    _w(hw2 / "name", "xe\n")                          # name match
+    dev2 = hw2 / "device"
+    target2 = tmp_path / "devices" / "pci0000:03" / "0000:03:00.0"
+    target2.mkdir(parents=True)
+    dev2.symlink_to(target2, target_is_directory=True)  # wrong pci
+    _w(hw2 / "energy1_input", "1\n")
+    arc = ArcSource(root=str(tmp_path))
+    assert arc._find_hwmon() is None
+
+
 def test_hwmon_scanner_groups_and_labels(fake_sysfs):
     sc = HwmonScanner(root=str(fake_sysfs))
     rs = sc.sample()

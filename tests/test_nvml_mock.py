@@ -155,3 +155,33 @@ def test_exclude_by_pci():
 
 def test_no_gpu_is_unavailable():
     assert not NvmlSource().available()   # real pynvml absent/fails here
+
+
+def test_meta_includes_device_index():
+    """build_group reads dev['index'] to wire per-GPU pipelines; a missing
+    key crashes the CLI on any NVIDIA host."""
+    s = _src(energy=1)
+    devs = s.meta()["devices"]
+    assert devs[0]["index"] == 0
+
+
+def test_sample_cached_within_burst():
+    """N per-device views share one source; a burst of sample() calls (one
+    tick) must hit NVML once, not N times."""
+    nvm = FakeNvml(count=1, energy=1)
+    s = NvmlSource(nvm=nvm)
+    s.sample()
+    first = len(nvm.calls)
+    s.sample()
+    s.sample()
+    assert len(nvm.calls) == first        # cached, no extra round-trip
+
+
+def test_sample_not_cached_across_ticks():
+    nvm = FakeNvml(count=1, energy=1)
+    s = NvmlSource(nvm=nvm)
+    s._CACHE_BURST_S = 0.0
+    s.sample()
+    first = len(nvm.calls)
+    s.sample()
+    assert len(nvm.calls) > first         # stale burst -> re-sample

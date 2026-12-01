@@ -132,7 +132,7 @@ def cmd_once(args: argparse.Namespace, cfg: Config) -> int:
     sampler = make_sampler(args, cfg)
     rep = sampler.snapshot()
     # second tick so counter deltas produce watts (first tick = baseline)
-    time.sleep(min(cfg.interval, 0.35))
+    time.sleep(min(sampler.interval, 0.35))  # clamped interval, not raw cfg
     rep = sampler.snapshot()
     rep["wall_estimate_w"] = _wall_estimate(rep, cfg) if args.estimate_wall else None
     if args.json:

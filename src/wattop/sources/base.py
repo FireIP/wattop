@@ -72,11 +72,11 @@ def available_int_files(dir_path: Path, pattern: str) -> list[Path]:
         return out
     for p in candidates:
         try:
-            p.read_text()
+            text = p.read_text()
         except OSError:
             continue
         try:
-            int(p.read_text().strip())
+            int(text.strip())
         except ValueError:
             continue
         out.append(p)

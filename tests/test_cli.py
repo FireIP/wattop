@@ -22,6 +22,13 @@ def test_once_json_with_fake_sysfs(fake_sysfs, capsys):
     assert arc["available"] is True
 
 
+def test_once_negative_interval_no_crash(fake_sysfs, capsys):
+    """--interval -1 must not reach time.sleep(-1); the sampler clamps."""
+    assert main(["--sysroot", str(fake_sysfs), "--once", "--json",
+                 "--interval", "-1"]) == 0
+    capsys.readouterr()
+
+
 def test_probe_exit_zero(fake_sysfs, capsys):
     assert main(["--sysroot", str(fake_sysfs), "--probe"]) == 0
     out = capsys.readouterr().out

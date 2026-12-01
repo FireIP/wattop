@@ -46,7 +46,9 @@ class _Handler(BaseHTTPRequestHandler):
         cells = self.group.cells(now)
         total = self.group.total(now)
         for c in cells:
-            if c.watts is not None:
+            # only available (fresh) cells: a stale cached watt would keep
+            # the gauge alive while the total already dropped that source
+            if c.available and c.watts is not None:
                 lines.append(f'wattop_watts{{source="{_label(c.source_id)}"}} {c.watts:.3f}')
         lines += [
             "# HELP wattop_energy_wh cumulative energy",
@@ -77,8 +79,10 @@ def serve(
 ) -> tuple[ThreadingHTTPServer, threading.Thread]:
     """spec like ':9101' or '127.0.0.1:9101'."""
     host, _, port = spec.rpartition(":")
+    # ':PORT' binds loopback: power telemetry must not be exposed on every
+    # interface without an explicit host in the spec (e.g. '0.0.0.0:9101')
     httpd = ThreadingHTTPServer(
-        (host or "0.0.0.0", int(port)), _Handler)
+        (host or "127.0.0.1", int(port)), _Handler)
     _Handler.group = group
     _Handler.aux_snapshot = aux_snapshot
     t = threading.Thread(target=httpd.serve_forever, daemon=True)

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor, wait
+from concurrent.futures import Future, wait
 
 from .model import Reading
 from .pipeline import SourceGroup, _safe_sample
@@ -39,17 +39,12 @@ class Sampler:
         self.aux_latest: dict[str, Reading] = {}
         self.discards_total = 0
         self._thread: threading.Thread | None = None
-        self._pool: ThreadPoolExecutor | None = None
         self.errors: dict[str, str] = {}
 
     # -- lifecycle ----------------------------------------------------------
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
             return
-        self._pool = ThreadPoolExecutor(
-            max_workers=max(4, len(self.group.pipelines) * 2),
-            thread_name_prefix="wattop",
-        )
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
 
@@ -57,8 +52,26 @@ class Sampler:
         self._stop.set()
         if self._thread:
             self._thread.join(timeout=self.source_timeout + 1.0)
-        if self._pool:
-            self._pool.shutdown(wait=False, cancel_futures=True)
+
+    def _submit(self, source) -> "Future":
+        """Run one sample on a DAEMON thread. ThreadPoolExecutor workers
+        are non-daemon and joined at interpreter exit, so one hung
+        source.sample() (NVML asleep) would block `q`-quit forever; daemon
+        workers die with the process instead. The in-flight guard in _tick
+        bounds concurrency to one thread per source."""
+        fut: "Future" = Future()
+
+        def run() -> None:
+            if not fut.set_running_or_notify_cancel():
+                return
+            try:
+                fut.set_result(_safe_sample(source))
+            except BaseException as exc:  # noqa: BLE001
+                fut.set_exception(exc)
+
+        threading.Thread(target=run, name=f"wattop-src-{source.name}",
+                         daemon=True).start()
+        return fut
 
     # -- loop -----------------------------------------------------------------
     def _run(self) -> None:
@@ -81,7 +94,7 @@ class Sampler:
             iv = self.per_source.get(p.source_id, self.interval)
             if now >= next_due[p.source_id]:
                 next_due[p.source_id] = now + iv
-                fut = self._pool.submit(_safe_sample, p.source)
+                fut = self._submit(p.source)
                 self._inflight[p.source_id] = (fut, now)
                 pending[p.source_id] = self._inflight[p.source_id]
         for s in self.group.aux:
@@ -91,7 +104,7 @@ class Sampler:
             if iv and (now - self._last.get(s.name, 0.0)) < iv:
                 continue
             self._last[s.name] = now
-            fut = self._pool.submit(_safe_sample, s)
+            fut = self._submit(s)
             self._inflight[s.name] = (fut, now)
             pending[s.name] = self._inflight[s.name]
         if pending:

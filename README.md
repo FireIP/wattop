@@ -135,6 +135,8 @@ wattop --exporter :9101
 
 Exposes `wattop_watts{source}`, `wattop_energy_wh{source}`,
 `wattop_total_watts`, `wattop_total_partial`, `wattop_aux{sensor,unit}`.
+`--exporter :PORT` binds **loopback** only; for remote scraping pass the
+interface explicitly, e.g. `--exporter 0.0.0.0:9101`.
 Import `grafana/dashboard.json` for a ready dashboard. Optional user unit:
 `packaging/wattop-exporter.service` (enable linger for a headless box).
 

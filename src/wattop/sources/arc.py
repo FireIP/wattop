@@ -56,6 +56,10 @@ class ArcSource:
         if self.backend_pref in ("off", "none"):
             return None
         if self.backend_pref != "auto":
+            if self.backend_pref == "hwmon" and self._find_hwmon() is None:
+                # explicit hwmon backend with no node present: unavailable,
+                # not an available source that silently samples nothing
+                return None
             self._backend = self.backend_pref
             return self._backend
         if self._find_hwmon() is not None:
@@ -80,11 +84,12 @@ class ArcSource:
         for h in nodes:
             name = read_str_file(h / "name")
             dev = _readlink(h / "device")
-            if name == "xe" or (dev is not None and dev.lower().endswith(self.pci)):
-                # name must be xe OR device must be the Arc PCI addr
-                if name == "xe" or (dev and self.pci in dev.lower()):
-                    self._hwmon_dir = h
-                    return h
+            # both must match (module docstring): name==xe AND the device
+            # symlink resolves to the Arc PCI address. An OR would bind a
+            # wrong node when several xe devices exist.
+            if name == "xe" and dev is not None and self.pci in dev.lower():
+                self._hwmon_dir = h
+                return h
         return None
 
     def available(self) -> bool:

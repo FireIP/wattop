@@ -29,7 +29,10 @@ class PowerCsv:
             self._w.writerow(header)
             self._started = True
         row = [time.time()]
-        row += [f"{c.watts:.3f}" if c.watts is not None else "" for c in cells]
+        # stale cells write blank: consumers must not read aged caches as
+        # live samples (the total in the same row already excludes them)
+        row += [f"{c.watts:.3f}" if c.available and c.watts is not None
+                else "" for c in cells]
         row += [
             f"{total.watts:.3f}" if total.watts is not None else "",
             int(total.partial),
