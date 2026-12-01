@@ -1,8 +1,10 @@
 """NVIDIA GPU power + aux via NVML (PLAN 5.2).
 
-Devices are matched by UUID or PCI bus ID, never by index. Power prefers the
-total-energy counter (mJ) so the sampler can use deltas; falls back to the
-smoothed instantaneous power (mW) when the counter is unsupported.
+Device discovery/selection matches UUID or PCI bus ID, never position —
+the per-device sensor ids are then index-keyed (gpu0, gpu1, ...) from the
+matched device's enumeration order. Power prefers the total-energy counter
+(mJ) so the sampler can use deltas; falls back to the smoothed
+instantaneous power (mW) when the counter is unsupported.
 
 The NVML module is injected (`nvm` argument) so tests run without a GPU.
 Import errors and init failures degrade to "unavailable", never a crash.
