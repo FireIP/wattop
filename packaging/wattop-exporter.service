@@ -1,0 +1,27 @@
+# wattop-exporter.service — optional Prometheus exporter as a USER unit
+# (wattop PLAN phase 4 / §10 --exporter). No root needed: wattop reads the
+# sensors through the powermon group granted by wattop-rapl.conf.
+#
+# Install (as the wattop user, after `loginctl enable-linger <user>` if it
+# must run without an active login session):
+#   mkdir -p ~/.config/systemd/user
+#   cp packaging/wattop-exporter.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now wattop-exporter.service
+# Scrape: http://<host>:9101/metrics
+[Unit]
+Description=wattop Prometheus power exporter (user, port 9101)
+Documentation=file:/usr/share/doc/wattop/README.md
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/wattop --exporter :9101
+Restart=on-failure
+RestartSec=5
+# No root: relies on the powermon group for RAPL and user access to
+# NVML/xe devices. Adjust the ExecStart path if wattop is not under
+# ~/.local/bin (pipx: check `pipx environment`).
+
+[Install]
+WantedBy=default.target

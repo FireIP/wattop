@@ -1,0 +1,25 @@
+# Machine-specific artifacts: NEVER commit (public repo).
+# Real probe output from the target workstation:
+docs/host-probe.txt
+# Report bundles returned by the user:
+*.report.txt
+report*.txt
+docs/report*
+# Anything marked as coming from the real host:
+*-real-host*
+
+# Build output (wheels are copied to the host, not committed):
+dist/
+build/
+*.egg-info/
+*.whl
+
+# Python:
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Local logs:
+*.csv
